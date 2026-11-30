@@ -157,7 +157,9 @@ sudo toto pair         <span class="c"># pairing mode for ten minutes</span>
 sudo toto pair off
 sudo toto wifi         <span class="c"># choose a network</span>
 sudo toto name Workshop
-sudo toto screen on    <span class="c"># the screen on this machine's display (or off)</span></pre>
+sudo toto screen on    <span class="c"># the screen on this machine's display (or off)</span>
+sudo toto repair       <span class="c"># when Toto will not start (also f on the screen)</span></pre>
+    <p>If the Toto lost power partway through writing something, a file it reads when it starts can be left half-written. It copes with the usual ones by itself, but if it still will not start, <code>sudo toto repair</code> stops it, mends or sets aside whatever it cannot read (nothing is deleted), and starts it again. If that does not work, it shows the last of what Toto said, to report.</p>
     <p>Pairing mode makes the Toto announce itself over Bluetooth again and lets a new phone set it up. It ends when a phone does, or when the time runs out.</p>
   </section>
 

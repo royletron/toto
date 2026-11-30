@@ -2,11 +2,12 @@
 // checks its signature; this file reads what was installed, hears of what could be from the relay,
 // and runs a plugin's sign-in as this unprivileged server, never as root.
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Plugin } from '../../protocol.ts';
+import { readKept, writeKept } from './kept.ts';
 import { dataDir, run, sh } from './projects.ts';
 
 const exec = promisify(execFile);
@@ -84,7 +85,7 @@ export const removePlugin = (name: string) => sh('sudo', ['-n', PRIV, 'plugin-re
 
 // What a sign-in earned, kept for the next start: environment variable name -> token.
 const tokenFile = join(dataDir, 'plugin-tokens.json');
-const tokens = (): Record<string, string> => (existsSync(tokenFile) ? JSON.parse(readFileSync(tokenFile, 'utf8')) : {});
+const tokens = (): Record<string, string> => readKept(tokenFile) ?? {};
 
 /** The names of the variables plugins' sign-ins fill in, for agents to be given. */
 export const loginNames = (dir = DIR) => installed(dir).flatMap((m) => (m.login ? [m.login.env, ...(m.login.paste?.also ?? []).map((f) => f.env)] : []));
@@ -99,7 +100,7 @@ export function keepToken(name: string, value: string | undefined) {
   const all = tokens();
   if (value === undefined) delete all[name];
   else all[name] = value;
-  writeFileSync(tokenFile, JSON.stringify(all), { mode: 0o600 });
+  writeKept(tokenFile, JSON.stringify(all));
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }

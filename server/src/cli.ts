@@ -9,6 +9,7 @@
 //   toto wifi             choose a Wi-Fi network
 //   toto login            how to add this Toto in the app: address, token and a QR code
 //   toto screen on|off    put this screen on the machine's own display in place of a login, or take it away
+//   toto repair           when Toto will not start: mend the files it reads at start, then start it
 //
 // It talks to the running server over a local socket, so it needs to be run as root.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -17,6 +18,8 @@ import { createInterface } from 'node:readline';
 import { existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { gesture, type Frame, type Mood } from './moods.ts';
+import { fileURLToPath } from 'node:url';
+import { repair } from './kept.ts';
 import { loginLines } from './welcome.ts';
 
 const SOCKET = process.env.TOTO_CTL ?? '/run/toto/ctl.sock';
@@ -93,7 +96,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
 
 /** What to say about a status, a line at a time. */
 function describe(status: Status | undefined): string[] {
-  if (!status) return [raspberry('The Toto service is not running.'), ghost('Press r to start it. If this was not run as root, try: sudo toto')];
+  if (!status) return [raspberry('The Toto service is not running.'), ghost('Press r to start it, or f to repair it if it will not start.'), ghost('If this was not run as root, try: sudo toto')];
   const where = status.ip ? `on ${status.wifi ?? 'the network'} at ${status.ip}` : 'not on a network';
   const lines = [ghost(where), ''];
   if (!status.ip) lines.push('Press w to join a Wi-Fi network.');
@@ -147,6 +150,35 @@ async function wifi() {
   console.log(joined.status === 0 ? `Joined ${choice.ssid}.` : raspberry((joined.stderr || 'Could not join that network.').trim()));
 }
 
+/**
+ * When Toto will not start: stops it, mends what it reads at start (as its own user, so what is
+ * written stays its to change), then starts it and says whether that worked, and if not, why.
+ */
+async function repairToto() {
+  if (process.getuid?.() !== 0) return console.log(raspberry('This needs root: sudo toto repair'));
+  const dataDir = process.env.TOTO_DATA_DIR ?? '/var/lib/toto';
+  // A container has no systemd: it is started again from outside.
+  const systemd = spawnSync('systemctl', ['--version']).status === 0;
+  if (systemd) {
+    console.log('Stopping Toto…');
+    spawnSync('systemctl', ['stop', 'toto']);
+  }
+  console.log('Checking what it reads when it starts…');
+  const mended = spawnSync('runuser', ['-u', 'toto', '--', process.execPath, fileURLToPath(import.meta.url), 'repair-files', dataDir], { encoding: 'utf8' });
+  console.log((mended.stdout + mended.stderr).trim() || raspberry('The check did not run.'));
+  if (!systemd) return console.log(bold('Restart the container to start Toto again.'));
+  console.log('Starting Toto…');
+  spawnSync('systemctl', ['reset-failed', 'toto']);
+  spawnSync('systemctl', ['start', 'toto']);
+  for (let tries = 0; tries < 30; tries++) {
+    if (await ask({ cmd: 'status' })) return console.log(bold('Toto is running again.'));
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  console.log(raspberry('Toto still does not start. The last of what it said:'));
+  spawnSync('journalctl', ['-u', 'toto', '-b', '-n', '20', '-o', 'cat', '--no-pager'], { stdio: 'inherit' });
+  console.log(ghost('Report it at github.com/royletron/toto/issues, with what is above.'));
+}
+
 /** How to add this Toto in the app: its address, token and a code to scan. */
 async function login(): Promise<boolean> {
   // The token is wherever this Toto keeps it: the environment (a container), or the file an install writes.
@@ -191,7 +223,7 @@ async function screen() {
     const [top, bottom] = face(moodOf(status));
     const body = describe(status);
     const out = ['', '', `   ${top}  ${bold(status?.name ?? 'toto')}`, `   ${bottom}  ${body[0] ?? ''}`, ...body.slice(1).map((l) => `   ${l}`), '', ''];
-    const keys = [['p', status?.pairingSeconds ? 'stop pairing' : 'pairing mode'], ['l', 'login'], ['w', 'Wi-Fi'], ['n', 'rename'], ['r', 'restart'], ['s', 'shell'], ['q', 'quit']];
+    const keys = [['p', status?.pairingSeconds ? 'stop pairing' : 'pairing mode'], ['l', 'login'], ['w', 'Wi-Fi'], ['n', 'rename'], ['r', 'restart'], ...(status ? [] : [['f', 'repair']]), ['s', 'shell'], ['q', 'quit']];
     out.push('   ' + keys.map(([k, what]) => `${amber(k)} ${what}`).join('   '));
     // Home, then each line cleared to its end as it is drawn, then everything below: no flicker.
     stdout.write('\x1b[H' + out.map((l) => l + '\x1b[K').join('\n') + '\x1b[J');
@@ -236,6 +268,7 @@ async function screen() {
       console.log('Restarting Toto…');
       spawnSync('systemctl', ['restart', 'toto'], { stdio: 'inherit' });
     });
+    if (k === 'f' && !status) await aside(repairToto);
     if (k === 's') await aside(() => {
       console.log(ghost('A root shell. Type exit to come back.'));
       spawnSync(process.env.SHELL || '/bin/bash', { stdio: 'inherit' });
@@ -253,6 +286,9 @@ else if (command === 'pair') {
   console.log(status ? `This Toto is now called ${status.name}.` : raspberry('The Toto service is not running, or this was not run as root.'));
 } else if (command === 'wifi') await wifi();
 else if (command === 'login') process.exit((await login()) ? 0 : 1);
+else if (command === 'repair') await repairToto();
+// What `repair` runs as Toto's own user.
+else if (command === 'repair-files') console.log(repair(rest[0]).join('\n') || 'Nothing it reads at start needed mending.');
 else if (command === 'screen') {
   if (!['on', 'off', 'status'].includes(rest[0] ?? 'status')) {
     console.log('usage: toto screen on|off|status');
@@ -266,6 +302,6 @@ else if (!command || command === 'status') {
   const body = describe(status);
   console.log([`\n   ${top}  ${bold(status?.name ?? 'toto')}`, `   ${bottom}  ${body[0] ?? ''}`, ...body.slice(1).map((l) => `   ${l}`), ''].join('\n'));
 } else {
-  console.log('usage: toto [status | pair [minutes|off] | name <new name> | wifi | login | screen on|off]');
+  console.log('usage: toto [status | pair [minutes|off] | name <new name> | wifi | login | screen on|off | repair]');
   process.exit(2);
 }

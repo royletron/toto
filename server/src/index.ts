@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { readKept, readLines, writeKept } from './kept.ts';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { hostname, networkInterfaces } from 'node:os';
@@ -79,11 +80,14 @@ type AgentRecord = Agent & { cwd: string; sessionId?: string; draft?: string };
 const logDir = join(dataDir, 'logs');
 mkdirSync(logDir, { recursive: true });
 const stateFile = join(dataDir, 'state.json');
+const used = existsSync(stateFile) || existsSync(`${stateFile}.bak`);
+// One a power cut left unreadable falls back to the copy made when the server last started, rather than stopping it starting.
+const kept = readKept(stateFile) ?? readKept(`${stateFile}.bak`);
 const state: { name: string; claimed: boolean; projects: ProjectRecord[]; agents: AgentRecord[]; identity: Identity; pushTokens: string[]; phones: PhoneRecord[] } = {
   // Whether anyone has connected yet. Until someone has, a phone nearby may set this device up
   // over Bluetooth and be handed its keys; afterwards only a phone that already holds them may.
   // A device with saved state from before this was recorded has been in use, so it has one.
-  claimed: existsSync(stateFile),
+  claimed: used,
   // What this device is called, until someone gives it a better name from the app.
   // A container's hostname is a string of hex, so it can be given a name from outside.
   name: process.env.TOTO_NAME?.trim().slice(0, 60) || hostname(),
@@ -93,8 +97,9 @@ const state: { name: string; claimed: boolean; projects: ProjectRecord[]; agents
   phones: [],
   // A placeholder so commits never fail for want of an author; the app asks for the real one.
   identity: { name: 'Toto', email: `toto@${hostname()}` },
-  ...(existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : {}),
+  ...(kept ?? {}),
 };
+if (kept) writeKept(`${stateFile}.bak`, JSON.stringify(kept));
 const logFile = (agentId: string) => join(logDir, `${agentId}.jsonl`);
 
 // --- What agents are asked to remember, and what is left for later. Agents reach them through a small
@@ -121,7 +126,7 @@ const useCredential = (c: Credential | undefined) => {
   process.env[c.kind === 'api_key' ? 'ANTHROPIC_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'] = c.value;
   delete process.env[c.kind === 'api_key' ? 'CLAUDE_CODE_OAUTH_TOKEN' : 'ANTHROPIC_API_KEY'];
 };
-if (existsSync(credentialFile)) useCredential(JSON.parse(readFileSync(credentialFile, 'utf8')));
+useCredential(readKept(credentialFile));
 // Plugins' sign-ins are kept the same way, and given to agents as the variables the plugins name.
 const plugged = () => loginNames().forEach((name) => secretNames.add(name));
 plugged();
@@ -131,11 +136,18 @@ const claude = (): ClaudeAccount => (process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'subs
 const logs = new Map<string, AgentEvent[]>(
   state.agents.map((a) => [
     a.id,
-    existsSync(logFile(a.id))
-      ? readFileSync(logFile(a.id), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-      : [],
+    readEvents(a.id),
   ]),
 );
+/** An agent's conversation. Lines a power cut tore are left out, and the file written again without them. */
+function readEvents(agentId: string): AgentEvent[] {
+  const { events, torn } = readLines(logFile(agentId));
+  if (torn) {
+    console.error(`${logFile(agentId)}: ${torn} unreadable line(s) left out.`);
+    writeKept(logFile(agentId), events.map((e) => JSON.stringify(e) + '\n').join(''));
+  }
+  return events;
+}
 for (const a of state.agents) a.harness ??= 'claude'; // agents saved before there was a choice
 const running = new Map<string, ReturnType<typeof startClaude>>();
 // Agents partway through a turn. A process stays in `running` while it waits for the next prompt,
@@ -359,10 +371,7 @@ const broadcast = (msg: ServerMessage) => {
   for (const client of clients) send(client, msg);
 };
 
-const save = () => {
-  writeFileSync(stateFile + '.tmp', JSON.stringify(state, null, 2));
-  renameSync(stateFile + '.tmp', stateFile); // atomic, so a crash mid-write cannot corrupt it
-};
+const save = () => writeKept(stateFile, JSON.stringify(state, null, 2));
 
 // Terminal agents became a project's terminals: each keeps its session, as a tab, and is no longer an agent.
 const shells = state.agents.filter((a) => (a.harness as string) === 'terminal');
@@ -653,7 +662,7 @@ const forget = (agent: AgentRecord) => {
 /** Changes how agents are signed in to Claude, or signs them out, and lets everything know. */
 async function signIn(credential: Credential | undefined) {
   if (credential) {
-    writeFileSync(credentialFile, JSON.stringify(credential), { mode: 0o600 });
+    writeKept(credentialFile, JSON.stringify(credential));
     useCredential(credential);
   } else {
     rmSync(credentialFile, { force: true });

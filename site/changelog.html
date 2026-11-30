@@ -27,6 +27,15 @@
     <p class="note">What changed, newest first. <b>Toto</b> is the server on your Raspberry Pi, updated from the app; the <b>app</b> has versions of its own. A feature that needs both says which. Every release is on <a href="https://github.com/royletron/toto/releases">GitHub</a>, with the files.</p>
   </section>
 
+  <section aria-labelledby="d20261130">
+    <h2 id="d20261130">30 November 2026</h2>
+    <p class="note">Toto 0.12.1</p>
+    <ul>
+      <li><b>Unplugging a Toto no longer stops it starting.</b> A Toto that lost power partway through writing could be left with a half-written file, and then refuse to start at all. It now leaves out what it cannot read and starts anyway, and writes its files so a power cut leaves the old one or the new one, never half of either.</li>
+      <li><b>A repair for a Toto that will not start.</b> Press <b>f</b> on the Toto's own screen, or run <code>sudo toto repair</code>. It mends or sets aside whatever Toto cannot read when it starts (nothing is deleted), says what it did, and starts Toto again; if that does not work, it shows the last of what Toto said.</li>
+    </ul>
+  </section>
+
   <section aria-labelledby="d20261109b">
     <h2 id="d20261109b">9 November 2026, later</h2>
     <p class="note">Toto 0.12.0, app 1.10.0</p>
