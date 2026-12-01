@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert } from 'react-native';
-import type { Agent, AgentEvent, AgentLink, ClaudeAccount, ClientMessage, Disk, DiskUsage, FileRef, Flag, Identity, ImageRef, Memory, Mode, Phone, Plugin, Progress, Project, ServerMessage, Stats, Tag, Task } from '../../protocol';
+import type { Agent, AgentEvent, AgentLink, ClaudeAccount, ClientMessage, Disk, DiskUsage, FileRef, Flag, FoundSkill, Identity, ImageRef, Memory, Mode, Phone, Plugin, Progress, Project, ServerMessage, Skill, Stats, Tag, Task } from '../../protocol';
 import { bytesToHex } from '@noble/ciphers/utils.js';
 import { getRandomValues } from 'expo-crypto';
 import { DEMO, DEMO_NODE } from './demo';
@@ -11,7 +11,7 @@ import { addEarlier, joinHistories } from './history';
 import { type Link, type Unreachable, type Route, type Settings, deviceIdOf, ping, reach } from './link';
 import { pushToken } from './push';
 
-export type { ImageRef, Phone, Agent, AgentEvent, ClaudeAccount, ClientMessage, FileRef, Harness, Identity, Flag, Memory, MemoryLayer, Mode, Plugin, Progress, Project, Tag, Task, TaskState, TermKey } from '../../protocol';
+export type { ImageRef, Phone, Agent, AgentEvent, ClaudeAccount, ClientMessage, FileRef, FoundSkill, Harness, Identity, Flag, Memory, Skill, MemoryLayer, Mode, Plugin, Progress, Project, Tag, Task, TaskState, TermKey } from '../../protocol';
 export type { Settings } from './link';
 export type { Invitation, Invite } from './invite';
 
@@ -85,6 +85,12 @@ type Connection = {
   tasks: Task[];
   /** Every tag in use, with its colour. */
   tags: Tag[];
+  /** The skill library every agent can use. Undefined from a Toto too old to have one. */
+  skills?: Skill[];
+  /** Each skill's SKILL.md, once asked for with `skill_read`, by name. */
+  skillText: Record<string, string>;
+  /** What the last repository looked in with `skills_find` has to offer. */
+  found?: { repo: string; items: FoundSkill[] };
   /** This Toto keeps memories and tasks at all: false for one too old to, which has nothing to show. */
   notes: boolean;
   /** Attaches a file, as base64, to a task: sent in pieces small enough for the relay. */
@@ -241,6 +247,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<Progress>();
   const [flags, setFlags] = useState<Flag[]>();
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [skills, setSkills] = useState<Skill[]>();
+  const [skillText, setSkillText] = useState<Record<string, string>>({});
+  const [found, setFound] = useState<{ repo: string; items: FoundSkill[] }>();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [notes, setNotes] = useState(false);
@@ -381,6 +390,18 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       case 'memories':
         setNotes(true);
         setMemories(msg.items);
+        break;
+      case 'skills':
+        setSkills(msg.items);
+        // A change to the library is answered with the library, not the whole state.
+        setPending((was) => (was && /^skills?_/.test(was.type) ? undefined : was));
+        break;
+      case 'skill':
+        setSkillText((have) => ({ ...have, [msg.name]: msg.text }));
+        break;
+      case 'skills_found':
+        setFound({ repo: msg.repo, items: msg.items });
+        setPending(undefined);
         break;
       case 'tasks':
         setNotes(true);
@@ -598,6 +619,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setLive({});
     setQueued({});
     setMemories([]);
+    setSkills(undefined);
+    setSkillText({});
+    setFound(undefined);
     setTasks([]);
     setTags([]);
     setNotes(false);
@@ -761,7 +785,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, [activity]);
 
   return (
-    <Context.Provider value={{ status, nodes: saved.nodes, node, via, addNode, switchTo, learnName, relocate, forget, post, request, pending, busy: !!pending, trying, loaded, synced, projects, agents, claude, claudeLogin, plugins, flags, memories, tasks, tags, notes, attachFile, progress, live, queued, pluginLogin, displayLog, jobLog, links, lowDisk, diskUsage, stats, statsHistory, phones, owner, paused, limited, invite, doneSharing: () => setInvite(undefined), join, addDemo, software, identity, sshKey, events, earlier, loadEarlier, activity, tally, screens, terminals, termTitles, listenTerm, pictures, wantPicture, wantFile, dropPicture, say, draftOf, keepDraft, drafts }}>
+    <Context.Provider value={{ status, nodes: saved.nodes, node, via, addNode, switchTo, learnName, relocate, forget, post, request, pending, busy: !!pending, trying, loaded, synced, projects, agents, claude, claudeLogin, plugins, flags, memories, skills, skillText, found, tasks, tags, notes, attachFile, progress, live, queued, pluginLogin, displayLog, jobLog, links, lowDisk, diskUsage, stats, statsHistory, phones, owner, paused, limited, invite, doneSharing: () => setInvite(undefined), join, addDemo, software, identity, sshKey, events, earlier, loadEarlier, activity, tally, screens, terminals, termTitles, listenTerm, pictures, wantPicture, wantFile, dropPicture, say, draftOf, keepDraft, drafts }}>
       {children}
     </Context.Provider>
   );

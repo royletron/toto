@@ -2,7 +2,7 @@
 // who review the app for a store, and anyone curious. It speaks the same messages a real one
 // does, so every screen is the real screen; only what is on the other end is made up.
 // Nothing here leaves the phone, and nothing is kept: it starts over each time it is opened.
-import type { Agent, AgentEvent, ClientMessage, Memory, Project, ServerMessage, Tag, Task } from '../../protocol';
+import type { Agent, AgentEvent, ClientMessage, Memory, Project, ServerMessage, Skill, Tag, Task } from '../../protocol';
 
 /** The address that means "the demo", where a real Toto has ws://… */
 export const DEMO = 'demo:';
@@ -67,6 +67,17 @@ export function demo(say: (message: ServerMessage) => void): (message: ClientMes
     { id: 't0000001', title: 'A 429 should wait for Retry-After', description: 'The sender uses its own delay on a 429. It should wait as long as the Retry-After header says.', projectId: 'd0000001', agentId: 'a0000001', by: 'agent', created: now - 7_200_000, updated: now - 7_200_000, state: 'open', files: [], tags: ['bug', 'sender'] },
     { id: 't0000002', title: 'Add the Retries section to the changelog', description: '', projectId: 'd0000001', agentId: 'a0000002', by: 'you', created: now - 86_400_000, updated: now - 3_600_000, state: 'working', files: [], tags: ['docs'] },
   ];
+  // The skill library, and what the demo says is in each SKILL.md after its name and description.
+  let skills: Skill[] = [
+    { name: 'webhook-retries', description: 'Use when changing how webhooks are sent or retried: the backoff rules, the limits, and how to test them.', source: 'you', added: now - 12 * 86_400_000, edited: false, files: 1, scripts: false, uses: 14, lastUsed: now - 3_600_000 },
+    { name: 'frontend-design', description: 'Use when building a web page or interface, to give it a distinctive look rather than a generic one.', source: 'bank:starter', added: now - 5 * 86_400_000, edited: false, files: 2, scripts: false, uses: 6, lastUsed: now - 86_400_000 },
+    { name: 'changelog', description: 'Use when writing release notes: plain words for the people who use it, newest first.', source: 'https://github.com/example/team-skills', added: now - 2 * 86_400_000, edited: true, files: 1, scripts: false, uses: 0 },
+  ];
+  const skillBodies: Record<string, string> = {
+    'webhook-retries': 'Retry with jittered exponential backoff, five attempts at most, capped at a minute. A 429 waits for Retry-After. Cover each rule with a test in sender.test.ts.',
+    'frontend-design': 'Pick a clear direction before writing any code: the type, the colours, the layout. Avoid the defaults every generated page has.',
+    changelog: 'Say what changed for the person using it, not how. One line each, the most useful first.',
+  };
   // Colours chosen for tags; the rest are made up as the Toto does, here from a short list.
   const chosen: Record<string, string> = {};
   const made = ['#8BD45F', '#7FC8E8', '#F25C82', '#B79CED', '#F2A07B', '#5FD4C0'];
@@ -110,6 +121,7 @@ export function demo(say: (message: ServerMessage) => void): (message: ClientMes
         say(state());
         for (const [agentId, log] of Object.entries(logs)) for (const event of log) say({ type: 'event', agentId, event });
         say({ type: 'memories', items: memories });
+        say({ type: 'skills', items: skills });
         tellTasks();
         return say({ type: 'synced' });
       case 'ping':
@@ -167,6 +179,20 @@ export function demo(say: (message: ServerMessage) => void): (message: ClientMes
       case 'memory_delete':
         memories = memories.filter((m) => m.id !== msg.id);
         return say({ type: 'memories', items: memories });
+      case 'skill_read': {
+        const skill = skills.find((s) => s.name === msg.name);
+        return skill ? say({ type: 'skill', name: skill.name, text: `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n# ${skill.name}\n\n${skillBodies[skill.name] ?? ''}\n` }) : notHere();
+      }
+      case 'skill_save': {
+        const description = /^description:\s*(.*)$/m.exec(msg.text)?.[1] ?? '';
+        const was = skills.find((s) => s.name === msg.name);
+        skillBodies[msg.name] = msg.text.replace(/^---[\s\S]*?---\s*(# .*\n\s*)?/, '').trim();
+        skills = was ? skills.map((s) => (s === was ? { ...s, description, edited: true } : s)) : [...skills, { name: msg.name, description, source: 'you', added: Date.now(), edited: false, files: 1, scripts: false, uses: 0 }];
+        return say({ type: 'skills', items: skills });
+      }
+      case 'skill_delete':
+        skills = skills.filter((s) => s.name !== msg.name);
+        return say({ type: 'skills', items: skills });
       case 'task_save': {
         const was = tasks.find((t) => t.id === msg.id);
         const made: Task = { id: was?.id ?? id(), title: msg.title.trim(), description: msg.description.trim(), projectId: msg.projectId, ...(msg.agentId ? { agentId: msg.agentId } : null), by: was?.by ?? 'you', created: was?.created ?? Date.now(), updated: Date.now(), state: msg.state, files: was?.files ?? [], tags: msg.tags ?? was?.tags ?? [] };

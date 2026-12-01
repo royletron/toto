@@ -27,6 +27,8 @@ npm install -g chrome-devtools-mcp@1.10.1
 id toto >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin toto
 getent group toto-projects >/dev/null || groupadd --system toto-projects
 install -d -o toto -g toto -m 700 /var/lib/toto
+# The skill library's copy for agents: the server's to write, every project's user's to read.
+install -d -o toto -g toto -m 755 /var/lib/toto-skills
 
 install -d /opt/toto /opt/toto/bin
 install -m 755 "$src/bin/toto-priv" /opt/toto/bin/toto-priv

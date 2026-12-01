@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { type BankSkill, fetchRepo, isBank, openSkills, parseRepo } from './skills.ts';
 import { readKept, readLines, writeKept } from './kept.ts';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
@@ -111,6 +112,9 @@ importLegacy(db, dataDir);
 const memories = openMemories(db);
 const tasks = openTasks(db, join(dataDir, 'task-files'));
 const talk = openTalk(db);
+// The skill library, kept here and copied for agents to where their projects' users can read it, which an install makes.
+const sharedSkills = process.env.TOTO_SKILLS_DIR ?? (existsSync('/var/lib/toto-skills') ? '/var/lib/toto-skills' : join(dataDir, 'skills-shared'));
+const skills = openSkills(db, join(dataDir, 'skills'), sharedSkills);
 const API_PORT = Number(process.env.TOTO_API_PORT ?? 7861);
 const apiUrl = `http://127.0.0.1:${API_PORT}`;
 /** What a project's agents are given to call this device with. */
@@ -296,7 +300,7 @@ function view(phone: PhoneRecord | undefined, m: ServerMessage): ServerMessage |
 }
 
 // What a paused phone may still ask for: nothing that changes anything. (Watching a terminal is checked where it opens.)
-const READS = new Set(['sync', 'ping', 'image', 'file', 'task_file', 'term_list', 'term_open', 'term_close', 'term_resize', 'register_push', 'unregister_push', 'check_update']);
+const READS = new Set(['sync', 'ping', 'image', 'file', 'task_file', 'skill_read', 'term_list', 'term_open', 'term_close', 'term_resize', 'register_push', 'unregister_push', 'check_update']);
 
 /**
  * The projects a message reaches into, or undefined for one about the whole Toto. An id that is not
@@ -312,6 +316,7 @@ function projectsOf(msg: ClientMessage): string[] | undefined {
     case 'register_push':
     case 'unregister_push':
     case 'check_update':
+    case 'skill_read':
     case 'upload': // pieces of a picture or file, which the message that uses them is checked for
     case 'term_close':
       return [];
@@ -478,6 +483,49 @@ function sayNext(agent: AgentRecord) {
 }
 
 const tellMemories = () => broadcast({ type: 'memories', items: memories.list() });
+const tellSkills = () => broadcast({ type: 'skills', items: skills.list() });
+/** After the library changes: agents not mid-turn start over, so their next turn has it. Their conversations carry on. */
+const freshSessions = () => {
+  for (const [id, proc] of running) if (!thinking.has(id)) proc.stop();
+};
+
+// A repository fetched to choose skills from, kept a few minutes for the choice to be made. ponytail: in memory and
+// one at a time per address; enough for a person picking, not for many phones adding at once.
+const fetched = new Map<string, { root: string; timer: ReturnType<typeof setTimeout> }>();
+async function fetchedRepo(clone: string, ref?: string) {
+  const key = `${clone}#${ref ?? ''}`;
+  const have = fetched.get(key);
+  if (have && existsSync(have.root)) return have.root;
+  const root = await fetchRepo(clone, ref);
+  const timer = setTimeout(() => {
+    rmSync(root, { recursive: true, force: true });
+    fetched.delete(key);
+  }, 10 * 60_000);
+  timer.unref();
+  fetched.set(key, { root, timer });
+  return root;
+}
+
+/** Puts a bank's skills in the library, each fetched at the commit its signed list gives. A bank is a plugin whose manifest lists `skills`. */
+async function importBank(name: string) {
+  const list = (installed().find((m) => m.name === name) as { skills?: unknown } | undefined)?.skills;
+  if (list === undefined) return;
+  if (!isBank(list)) throw new Error(`${name} lists its skills in a way this Toto cannot read.`);
+  const at = new Map<string, BankSkill[]>();
+  for (const s of list) at.set(`${s.repo} ${s.commit}`, [...(at.get(`${s.repo} ${s.commit}`) ?? []), s]);
+  let added = 0;
+  for (const group of at.values()) {
+    const root = await fetchRepo(parseRepo(group[0].repo)!.clone, group[0].commit);
+    try {
+      added += skills.add(root, group.map((s) => s.path.replace(/\/+$/, '')), `bank:${name}`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  tellSkills();
+  freshSessions();
+  return added;
+}
 const tellTasks = () => {
   broadcast({ type: 'tasks', items: tasks.list() });
   broadcast({ type: 'tags', items: tasks.tags() });
@@ -501,6 +549,10 @@ function giveTask(agent: AgentRecord, task: ReturnType<typeof tasks.list>[number
 }
 
 const emit = (agent: AgentRecord, event: AgentEvent) => {
+  if (event.type === 'tool_call' && event.name === 'Skill') {
+    skills.used((event.input as { skill?: unknown } | null)?.skill, agent.id);
+    tellSkills();
+  }
   // A turn that was being stopped ends as a stop, whether Claude ended it as an error, which it does, or its processes were killed.
   const stopped = (event.type === 'done' || event.type === 'error') && stopping.delete(agent.id);
   // Claude ends a stopped turn as an error; it is not one. Older apps ignore `stopped` and see a quiet end.
@@ -546,6 +598,7 @@ const chains = new Map<string, Promise<void>>();
 const start = (agent: AgentRecord) => {
   const project = state.projects.find((p) => p.id === agent.projectId)!;
   const proc = startClaude({
+    library: sharedSkills,
     cwd: agent.cwd,
     user: project.user,
     sessionId: agent.sessionId,
@@ -743,6 +796,7 @@ async function handle(msg: ClientMessage, ws: Client) {
         for (let i = from; i < log.length; i++) send(ws, { type: 'event', agentId, event: log[i], at: i });
       }
       send(ws, { type: 'memories', items: memories.list() });
+      send(ws, { type: 'skills', items: skills.list() });
       send(ws, { type: 'tasks', items: tasks.list() });
       send(ws, { type: 'tags', items: tasks.tags() });
       send(ws, { type: 'drafts', items: Object.fromEntries(state.agents.filter((a) => a.draft).map((a) => [a.id, a.draft!])) });
@@ -1056,6 +1110,7 @@ async function handle(msg: ClientMessage, ws: Client) {
       follow();
       await installPlugin(msg.name);
       progress = undefined;
+      await importBank(msg.name);
       for (const p of state.projects) void setUpPlugins(p.user);
       return refreshAgents();
     case 'plugin_remove': {
@@ -1074,6 +1129,31 @@ async function handle(msg: ClientMessage, ws: Client) {
         void refreshAgents();
       });
       return send(ws, { type: 'plugin_login', name, ...shown });
+    }
+    case 'skill_read':
+      return send(ws, { type: 'skill', name: msg.name, text: skills.read(msg.name) });
+    case 'skill_save':
+      skills.save(msg.name, msg.text);
+      freshSessions();
+      return tellSkills();
+    case 'skill_delete':
+      skills.remove(msg.name);
+      freshSessions();
+      return tellSkills();
+    case 'skills_find': {
+      const repo = parseRepo(msg.repo);
+      if (!repo) throw new Error('That is not a GitHub address. It looks like https://github.com/owner/repository, or a folder in one.');
+      const root = await fetchedRepo(repo.clone, repo.ref);
+      const items = skills.offered(root, repo.path);
+      if (!items.length) throw new Error('There are no skills there: no folder with a SKILL.md in it.');
+      return send(ws, { type: 'skills_found', repo: msg.repo, items });
+    }
+    case 'skills_add': {
+      const repo = parseRepo(msg.repo);
+      if (!repo || !Array.isArray(msg.paths) || !msg.paths.every((p) => typeof p === 'string')) throw new Error('Pick the skills to add.');
+      skills.add(await fetchedRepo(repo.clone, repo.ref), msg.paths, msg.repo.trim());
+      freshSessions();
+      return tellSkills();
     }
     case 'memory_save': {
       // Where it is kept has to be somewhere there is: a project or an agent that exists.

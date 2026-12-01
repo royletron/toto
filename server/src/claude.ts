@@ -106,6 +106,8 @@ type Options = {
   keepImage?: Keep;
   /** What the memory and task tools need to know of this agent: who it is, and where and how to call the Toto. */
   agent?: { id: string; apiUrl: string; apiToken: string };
+  /** The skill library's copy for agents (see skills.ts), a plugin like the rest. */
+  library?: string;
   /** Words as Claude writes them, before the whole message arrives. */
   onDelta?: (text: string) => void;
   /** The conversation's id, or undefined when the one asked for could not be resumed. */
@@ -115,7 +117,7 @@ type Options = {
 };
 
 /** Starts a long-lived Claude Code process. */
-export function startClaude({ cwd, user, sessionId, onEvent, keepImage, onDelta, agent, onSession, onExit }: Options) {
+export function startClaude({ cwd, user, sessionId, onEvent, keepImage, onDelta, agent, library, onSession, onExit }: Options) {
   const bin = process.env.TOTO_CLAUDE_BIN ?? 'claude';
   const claudeArgs = [
     '-p',
@@ -130,6 +132,7 @@ export function startClaude({ cwd, user, sessionId, onEvent, keepImage, onDelta,
     ...browserArgs(),
     ...filesArgs(),
     ...nodeArgs(),
+    ...(library && existsSync(`${library}/.claude-plugin/plugin.json`) ? ['--plugin-dir', library] : []),
     ...pluginArgs(),
     ...(sessionId ? ['--resume', sessionId] : []),
   ];

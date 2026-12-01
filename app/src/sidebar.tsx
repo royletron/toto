@@ -16,7 +16,7 @@ export const SIDEBAR = 300;
 export function Sidebar() {
   const router = useRouter();
   const path = usePathname();
-  const { node, projects, agents, activity, claude, loaded, status, trying, tasks, memories, notes } = useConnection();
+  const { node, projects, agents, activity, claude, loaded, status, trying, tasks, memories, skills, notes } = useConnection();
 
   const agentRow = (agent: Agent) => {
     const here = path === `/agent/${agent.id}`;
@@ -81,6 +81,11 @@ export function Sidebar() {
             <Pressable onPress={() => router.navigate('/memory')} accessibilityRole="link" accessibilityState={{ selected: path.startsWith('/memory') }} style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [local.project, (path.startsWith('/memory') || hovered) && local.lit, path.startsWith('/memory') && local.here, pressed && { opacity: 0.6 }]}>
               <Txt tone={memories.some((m) => m.pending) ? 'amber' : 'ghost'} numberOfLines={1}>Memory{memories.some((m) => m.pending) ? ' (suggestions)' : ''}</Txt>
             </Pressable>
+            {skills && (
+              <Pressable onPress={() => router.navigate('/skills')} accessibilityRole="link" accessibilityState={{ selected: path.startsWith('/skill') }} style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [local.project, (path.startsWith('/skill') || hovered) && local.lit, path.startsWith('/skill') && local.here, pressed && { opacity: 0.6 }]}>
+                <Txt tone="ghost" numberOfLines={1}>Skills{skills.length ? ` (${skills.length})` : ''}</Txt>
+              </Pressable>
+            )}
           </>
         )}
       </ScrollView>

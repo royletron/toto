@@ -111,6 +111,15 @@ export type Plugin = {
  * in a project (`scope` is the project's id, or the agent's for the first layer), or for all of
  * them. `by` says who wrote it. A node-level memory an agent wrote is `pending` until accepted.
  */
+/**
+ * A skill in this Toto's library, which every agent can use. `source` is where it came from: `you`
+ * for one written in the app, a GitHub address, or `bank:<plugin>`. `scripts`: it carries files an
+ * agent may run, not only instructions.
+ */
+export type Skill = { name: string; description: string; source: string; added: number; edited: boolean; files: number; scripts: boolean; uses: number; lastUsed?: number };
+/** A skill found in a repository, before it is added. `replaces`: one of that name is already in the library. */
+export type FoundSkill = { path: string; name: string; description: string; scripts: boolean; replaces: boolean };
+
 export type MemoryLayer = 'node' | 'project' | 'agent';
 export type Memory = {
   id: string;
@@ -221,6 +230,12 @@ export type ServerMessage =
   // Everything this Toto has been asked to remember, and every task, sent on `sync` and whenever
   // either changes.
   | { type: 'memories'; items: Memory[] }
+  // The skill library, whenever it changes. Absent from a Toto that predates it.
+  | { type: 'skills'; items: Skill[] }
+  // A skill's SKILL.md, in answer to `skill_read`.
+  | { type: 'skill'; name: string; text: string }
+  // What a repository has to offer, in answer to `skills_find`.
+  | { type: 'skills_found'; repo: string; items: FoundSkill[] }
   | { type: 'tasks'; items: Task[] }
   // Every tag in use on a task, with its colour, sent with `tasks`.
   | { type: 'tags'; items: Tag[] }
@@ -311,6 +326,13 @@ export type ClientMessage =
   | { type: 'memory_save'; id?: string; layer: MemoryLayer; scope?: string; title: string; body: string }
   | { type: 'memory_accept'; id: string }
   | { type: 'memory_delete'; id: string }
+  // The skill library. A skill is its SKILL.md: read it, write it (a new one or a change), or remove it.
+  | { type: 'skill_read'; name: string }
+  | { type: 'skill_save'; name: string; text: string }
+  | { type: 'skill_delete'; name: string }
+  // Look in a GitHub repository for skills; then add those picked, by `path` from `skills_found`.
+  | { type: 'skills_find'; repo: string }
+  | { type: 'skills_add'; repo: string; paths: string[] }
   // Tasks: `id` edits one (a new project or agent moves it), without it makes one. Files come from
   // `upload` pieces, as pictures do; `task_file` asks for one back, as `file` messages.
   | { type: 'task_save'; id?: string; title: string; description: string; projectId: string; agentId?: string; state: TaskState; tags?: string[] }

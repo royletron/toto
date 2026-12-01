@@ -98,7 +98,10 @@ test('every plugin in the repository is one the installer accepts, with a skill 
   const names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
   assert.ok(['docker', 'gh', 'slurp', 'spacevim', 'wrangler'].every((n) => names.includes(n)));
   for (const name of names) {
-    checkManifest(JSON.parse(readFileSync(`${dir}${name}/manifest.json`, 'utf8')), name);
+    const manifest = JSON.parse(readFileSync(`${dir}${name}/manifest.json`, 'utf8'));
+    checkManifest(manifest, name);
+    // A bank has no skill of its own: it lists other people's, for the library (see skills.test.ts).
+    if (manifest.skills) continue;
     const skill = readFileSync(`${dir}${name}/skills/${name}/SKILL.md`, 'utf8');
     assert.match(skill, new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---\\n`), name);
   }

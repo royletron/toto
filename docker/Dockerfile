@@ -23,6 +23,7 @@ RUN if [ "$WITH_BROWSER" = 1 ]; then apt-get install -y --no-install-recommends 
 RUN useradd --system --home-dir /var/lib/toto --no-create-home --shell /usr/sbin/nologin toto \
  && groupadd --system toto-projects \
  && install -d -o toto -g toto -m 700 /var/lib/toto \
+ && install -d -o toto -g toto -m 755 /var/lib/toto-skills \
  && install -d -m 755 /opt/toto/bin /var/lib/toto-plugins /etc/toto \
  && install -d -o toto -g toto -m 750 /run/toto
 

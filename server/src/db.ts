@@ -76,6 +76,15 @@ export const MIGRATIONS: string[] = [
    );
    CREATE INDEX agent_requests_to ON agent_requests (to_agent, state);
    CREATE INDEX agent_requests_from ON agent_requests (from_agent, created);`,
+  // The skill library: where each skill came from (the skills themselves are files), and each time an agent used one.
+  `CREATE TABLE skills (
+     name TEXT PRIMARY KEY,
+     source TEXT NOT NULL,
+     added INTEGER NOT NULL,
+     edited INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE skill_uses (name TEXT NOT NULL, agent TEXT NOT NULL, at INTEGER NOT NULL);
+   CREATE INDEX skill_uses_name ON skill_uses (name, at);`,
 ];
 
 /** Runs `work` as one change that happens whole or not at all. Inside another, it is part of it. */

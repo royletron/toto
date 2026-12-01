@@ -38,7 +38,7 @@ function ProjectRow({ project }: { project: Project }) {
 
 /** The two lists that cut across projects: what is left for later, and what is remembered. */
 function Lists() {
-  const { tasks, memories, status, notes } = useConnection();
+  const { tasks, memories, skills, status, notes } = useConnection();
   const router = useRouter();
   if (status !== 'open' || !notes) return null;
   const open = tasks.filter((t) => t.state !== 'done').length;
@@ -53,6 +53,12 @@ function Lists() {
         <Txt weight="bold">Memory</Txt>
         {suggested > 0 ? <Txt tone="amber" small>{suggested === 1 ? '1 suggestion waits for you' : `${suggested} suggestions wait for you`}</Txt> : <Txt tone="ghost" small>{memories.length ? `${memories.length} remembered` : 'What agents are asked to remember.'}</Txt>}
       </Pressable>
+      {skills && (
+        <Pressable onPress={() => router.push('/skills')} style={styles.row} accessibilityRole="button">
+          <Txt weight="bold">Skills</Txt>
+          <Txt tone="ghost" small>{skills.length ? `${skills.length} in the library, for every agent` : 'Know-how every agent can use.'}</Txt>
+        </Pressable>
+      )}
     </>
   );
 }

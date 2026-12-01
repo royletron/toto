@@ -31,6 +31,7 @@
     <a href="#claude">Signing in to Claude</a>
     <a href="#agents">Projects and agents</a>
     <a href="#memory">Memory and tasks</a>
+    <a href="#skills">Skills</a>
     <a href="#plugins">Plugins</a>
     <a href="#device">On the device itself</a>
     <a href="#disk">Disk space</a>
@@ -130,6 +131,18 @@ sudo ./install.sh</pre>
       <li><b>At the start of a conversation</b> an agent is told the titles of what applies to it, and reads the ones it needs.</li>
       <li><b>Tasks</b> belong to a project, can carry files and tags, and can be moved between projects and agents. Hand one to a chat agent and it starts on it. Agents can add and update the tasks of their own project.</li>
     </ul>
+  </section>
+
+  <section aria-labelledby="skills">
+    <h2 id="skills">Skills</h2>
+    <p>A skill is know-how an agent picks up when a job fits it: a folder with a <code>SKILL.md</code> in it, a name and a description at the top and instructions after, and sometimes templates or scripts beside it. It is the same format Claude Code uses everywhere. Each Toto has one library of them, which every agent in every project can use.</p>
+    <ul>
+      <li><b>See them,</b> under <b>Skills</b>: what each is for, where it came from, and how often agents have used it, most used first.</li>
+      <li><b>Write and change them.</b> Open one to read its <code>SKILL.md</code> and change it, or remove it. <b>+ write</b> starts a new one.</li>
+      <li><b>Add them from GitHub.</b> Give the address of a repository, or of a folder in one, and choose from the skills found there. Nobody at Toto has checked these: a skill is instructions every agent will follow, so read what you add. Those with scripts are marked.</li>
+      <li><b>Install a bank,</b> under <b>Plugins</b>: a set of skills someone has looked at, each fetched from its author at the exact version that was checked. The first is <b>anthropic-skills</b>, twelve of Anthropic's own: PDF, Word, Excel and PowerPoint files, design, testing web apps, building MCP servers and writing skills.</li>
+    </ul>
+    <p>What you add becomes yours: change or remove any of it, from GitHub or a bank alike. Agents read the library but cannot change it, so nothing one project's agent does reaches another's through a skill. A change reaches an agent at its next turn.</p>
   </section>
 
   <section aria-labelledby="plugins">
