@@ -72,7 +72,7 @@ test('an agent raises a task with a file, lists its project\'s, and marks one do
   assert.match(raised, /could not be attached.*missing\.log/);
   const task = tasks.list()[0];
   assert.deepEqual([task.projectId, task.agentId, task.by, task.files.map((f) => f.name)], ['p1', 'a1', 'agent', ['ci.log']]);
-  assert.match(await text(alice, 'list_tasks'), /Fix CI.*\(1 file\)/s);
+  assert.match(await text(alice, 'list_tasks'), /Fix CI.*\(1 file: ci\.log\)/s, 'an agent is told what the files are called, to ask for them');
   // An agent keeps its project's task true: only what it names changes, and files can be added.
   assert.match(await text(alice, 'update_task', { id: task.id, description: 'It fails at night, after the backup.', state: 'working', files: ['logs/ci.log', 'missing.log'] }), /Updated task.*missing\.log/s);
   const edited = tasks.get(task.id)!;
@@ -83,6 +83,8 @@ test('an agent raises a task with a file, lists its project\'s, and marks one do
   assert.match(await text(bob, 'list_tasks'), /No open tasks/);
   const file = (await call(alice, 'task_file', { task: task.id, file: 'ci.log' }, deps)) as { name: string; base64: string };
   assert.deepEqual([file.name, Buffer.from(file.base64, 'base64').toString()], ['ci.log', 'boom']);
+  assert.equal(((await call(alice, 'task_file', { task: task.id, file: 'CI.log' }, deps)) as { name: string }).name, 'ci.log');
+  await assert.rejects(call(alice, 'task_file', { task: task.id, file: 'ci.txt' }, deps), /no file called ci\.txt\. Its files are: ci\.log/);
   await assert.rejects(call(bob, 'task_file', { task: task.id, file: 'ci.log' }, deps), /no such task/);
   await assert.rejects(call(bob, 'done_task', { id: task.id }, deps), /no such task/);
   assert.match(await text(alice, 'done_task', { id: task.id }), /done/);

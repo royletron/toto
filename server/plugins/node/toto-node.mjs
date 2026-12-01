@@ -54,7 +54,7 @@ export const TOOLS = [
   {
     name: 'get_task_file',
     description: 'Save a file attached to a task into this project, so you can read it. Gives the path it was saved to.',
-    inputSchema: { type: 'object', required: ['task', 'file'], properties: { task: str('The task id.'), file: str('The file\'s name or id.'), to: str('Where to put it, inside the project. Defaults to its name, here.') } },
+    inputSchema: { type: 'object', required: ['task', 'file'], properties: { task: str('The task id.'), file: str('The file\'s name, as list_tasks shows it, or its id.'), to: str('Where to put it, inside the project. Defaults to its name, here.') } },
   },
 ];
 

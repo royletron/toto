@@ -125,7 +125,7 @@ export async function call(who: Who, route: string, args: any, deps: Deps): Prom
     }
     case 'list_tasks': {
       const open = tasks.list().filter((t) => t.projectId === who.projectId && t.state !== 'done');
-      return text(open.length ? open.slice(0, 50).map((t: Task) => `${t.id} [${t.state}] ${t.title}${t.tags?.length ? ` #${t.tags.join(' #')}` : ''}${t.files.length ? ` (${t.files.length} file${t.files.length === 1 ? '' : 's'})` : ''}${t.description ? `\n  ${clip(t.description, 300).replaceAll('\n', '\n  ')}` : ''}`).join('\n') : 'No open tasks in this project.');
+      return text(open.length ? open.slice(0, 50).map((t: Task) => `${t.id} [${t.state}] ${t.title}${t.tags?.length ? ` #${t.tags.join(' #')}` : ''}${t.files.length ? ` (${t.files.length} file${t.files.length === 1 ? '' : 's'}: ${t.files.map((f) => f.name).join(', ')})` : ''}${t.description ? `\n  ${clip(t.description, 300).replaceAll('\n', '\n  ')}` : ''}`).join('\n') : 'No open tasks in this project.');
     }
     case 'done_task': {
       const task = tasks.get(args?.id);
@@ -204,9 +204,12 @@ export async function call(who: Who, route: string, args: any, deps: Deps): Prom
     case 'task_file': {
       const task = tasks.get(args?.task);
       if (!task || task.projectId !== who.projectId) throw new Error('There is no such task in this project.');
-      const file = task.files.find((f) => f.id === args?.file || f.name === args?.file);
-      const bytes = file && tasks.readFile(task.id, file.id);
-      if (!file || !bytes) throw new Error('That task has no such file.');
+      // Asked for by id or by name; a name in another case is the same file to whoever typed it.
+      const asked = typeof args?.file === 'string' ? args.file.trim().toLowerCase() : '';
+      const file = task.files.find((f) => f.id === asked || f.name.toLowerCase() === asked);
+      if (!file) throw new Error(task.files.length ? `That task has no file called ${args?.file}. Its files are: ${task.files.map((f) => f.name).join(', ')}.` : 'That task has no files.');
+      const bytes = tasks.readFile(task.id, file.id);
+      if (!bytes) throw new Error(`${file.name} is listed on that task, but is not on this Toto any more. Ask the person to attach it again.`);
       return { name: file.name, base64: bytes.toString('base64') };
     }
     default:
